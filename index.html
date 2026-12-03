@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comrade Calculator (By your boy Vin(under perfective maintenance))</title>
+<style>
+:root{--bg:#0b0b0b;--card:#161616;--line:#2c2c2c;--text:#ededed;--muted:#8c8c8c;--accent:#9a9a9a;--warn:#d9d9d9}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+header{padding:14px 20px;border-bottom:2px solid var(--accent)}
+.brand{font:700 1.4rem Georgia,serif;color:var(--accent)}.brand small{display:block;font:400 .8rem system-ui;color:var(--muted)}
+nav{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px}
+nav a{color:var(--text);text-decoration:none;border-bottom:2px solid transparent}nav a.on{color:var(--accent);border-color:var(--accent)}
+main{max-width:900px;margin:0 auto;padding:20px 16px 60px}
+h2{font:400 1.8rem Georgia,serif;margin:.2em 0 .6em}h3{margin:0 0 .4em;font-size:1rem;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.card.todo{border-style:dashed}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-bottom:16px}.grid .card{margin:0}
+.big{font-size:1.7rem;margin:.1em 0;color:var(--accent)}small,.mut{color:var(--muted)}
+label{display:block;margin-bottom:10px;color:var(--muted);font-size:.9rem}
+input,select,textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit;margin-top:4px}
+button{background:var(--accent);color:#000;border:0;border-radius:8px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer}
+button.l{background:none;color:var(--accent);padding:4px 6px;font-weight:400;text-decoration:underline}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.flash{background:#1f1f1f;border:1px solid var(--accent);border-radius:8px;padding:10px 14px;margin-bottom:12px}
+.bar{height:8px;background:var(--line);border-radius:4px;margin-top:8px}.bar span{display:block;height:100%;background:var(--accent);border-radius:4px}
+.bar.over span{background:#fff}
+.row{display:flex;gap:10px;justify-content:space-between;margin:4px 0;border-bottom:1px solid var(--line);padding:4px 0}
+.tag{display:inline-block;border:1px solid var(--accent);color:var(--accent);border-radius:20px;padding:0 10px;font-size:.8rem}
+</style></head><body>
+<header><div class="brand">Comrade Calculator<small>(By your boy Vin(under perfective maintenance))</small></div>
+<nav id="nav"><a href="#dash">Dashboard</a><a href="#budget">Budget</a><a href="#meals">Meals</a></nav></header>
+<main id="app"></main>
+<script>
+const KEY='comrade-calc-v2',SLOTS=['breakfast','lunch','dinner'],CATS=['food','transport','utilities','entertainment','miscellaneous'],PER={daily:'day',weekly:'week',monthly:'month'};
+const fresh=()=>({balance:0,period:'weekly',budget:0,food:0,tx:[],meals:[],plan:{}});
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}S=S||fresh();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const $=s=>document.querySelector(s),KES=n=>'KES '+Math.round(n).toLocaleString();
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const shift=n=>{const d=new Date(today());d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+const num=v=>{const x=parseFloat(v);return isFinite(x)&&x>=0?x:null};
+const sum=a=>a.reduce((s,x)=>s+x.amt,0),opt=(l,s)=>l.map(x=>`<option ${x===s?'selected':''}>${x}</option>`).join('');
+let msg='';const note=m=>{msg=m};
+
+function pstart(){const d=new Date(today());if(S.period==='weekly')d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);else if(S.period==='monthly')d.setUTCDate(1);return d.toISOString().slice(0,10)}
+function stats(){const px=S.tx.filter(x=>x.date>=pstart()),spent=sum(px),rec=sum(S.tx.filter(x=>x.date>=shift(-6)&&x.date<=today()));
+ // TODO(Vin): replace this flat 7-day average with a proper spending prediction.
+ return{px,spent,foodLeft:S.food-sum(px.filter(x=>x.cat==='food')),runway:rec>0?+(S.balance/(rec/7)).toFixed(1):null,
+ status:S.budget<=0?'unset':spent>S.budget?'over':spent/S.budget>=.8?'warning':'ok'}}
+const cost=m=>m.ing.reduce((a,i)=>a+i.q*i.c,0);
+const tod=()=>S.plan[today()]||{},planned=s=>S.meals.find(m=>m.id===tod()[s]);
+
+const A={
+ setBudget(f){const b=num(f.get('budget')),fo=num(f.get('food')),bal=num(f.get('balance'));
+  if(b===null||fo===null||bal===null||!PER[f.get('period')])return note('Enter valid numbers (zero or more).');
+  Object.assign(S,{budget:b,food:fo,balance:bal,period:f.get('period')});note('Budget saved.')},
+ addTx(f){const a=num(f.get('amt')),c=f.get('cat');if(!a||!CATS.includes(c))return note('Enter an amount above zero.');
+  S.tx.push({id:uid(),amt:a,cat:c,note:f.get('note').trim().slice(0,120),date:f.get('date')||today()});S.balance-=a},
+ delTx(f,id){const t=S.tx.find(x=>x.id===id);if(t){S.balance+=t.amt;S.tx=S.tx.filter(x=>x!==t)}},
+ addM(f){const n=f.get('name').trim(),ing=[];
+  for(const line of f.get('ing').split('\n').filter(l=>l.trim())){const p=line.split(',').map(s=>s.trim()),q=parseFloat(p[1]),c=parseFloat(p[3]);
+   if(p.length!==4||!p[0]||!(q>0)||!(c>=0))return note('Check this ingredient line: '+line);ing.push({name:p[0],q,unit:p[2]||'pcs',c})}
+  if(!n||!ing.length)return note('Give the meal a name and ingredients.');
+  S.meals.push({id:uid(),name:n,slot:f.get('slot'),min:parseInt(f.get('min'))||20,steps:f.get('steps'),alt:f.get('alt').trim(),ing})},
+ delM(f,id){S.meals=S.meals.filter(m=>m.id!==id);Object.values(S.plan).forEach(d=>SLOTS.forEach(s=>{if(d[s]===id)delete d[s]}))},
+ planM(f,id){const m=S.meals.find(x=>x.id===id);(S.plan[today()]=tod())[m.slot]=id;note(m.name+' planned for today\'s '+m.slot+'.')},
+ seed(){const I=(name,q,unit,c)=>({name,q,unit,c}),M=(name,slot,min,steps,alt,ing)=>({id:uid(),name,slot,min,steps,alt,ing});
+  Object.assign(S,{balance:6000,period:'weekly',budget:1500,food:1000,meals:[
+   M('Ugali & sukuma','dinner',25,'Boil 2 cups of water\nAdd unga slowly, stirring until firm\nFry onion and tomato in oil\nAdd chopped sukuma, cook 5 minutes','Skip the tomato to save money',[I('Unga',.5,'kg',80),I('Sukuma wiki',1,'bunch',20),I('Onion',1,'pcs',15),I('Tomato',1,'pcs',15),I('Cooking oil',1,'tbsp',5)]),
+   M('Githeri','lunch',45,'Boil soaked beans until soft\nFry onion and tomato, add to pot\nSimmer 15 minutes','Use less oil',[I('Beans',.25,'kg',200),I('Onion',1,'pcs',15),I('Tomato',1,'pcs',15),I('Cooking oil',1,'tbsp',5)]),
+   M('Uji','breakfast',10,'Mix unga with cold water\nPour into boiling water, stir 5 minutes\nAdd sugar','Skip the sugar',[I('Unga',.1,'kg',80),I('Sugar',.02,'kg',200)])]})},
+ reset(){if(confirm('Delete all your data on this device?'))S=fresh()}
+};
+
+const V={
+ dash(){const st=stats(),w=[];
+  if(st.status==='over')w.push('You have gone over your budget for this period.');else if(st.status==='warning')w.push('You have used over 80% of your budget.');
+  if(S.balance<0)w.push('Your balance is below zero. Update it in Budget.');
+  const pct=S.budget>0?Math.min(100,Math.round(st.spent/S.budget*100)):0;
+  return `<h2>WOza Mkuu</h2>${S.budget||S.meals.length||S.tx.length?'':'<div class="card"><p>We are here to help you manage your expenses, budget and house tracking. USILALE NJAA</p><button data-act="seed">Load sample data</button></div>'}
+  ${w.map(x=>`<div class="flash">${esc(x)}</div>`).join('')}
+  <div class="grid"><div class="card"><h3>Available balance</h3><p class="big">${KES(S.balance)}</p><small>${st.runway?`Lasts about ${st.runway} days at your recent spending`:'Log expenses to see how long it lasts'}</small></div>
+  <div class="card"><h3>Spent this ${PER[S.period]}</h3><p class="big">${KES(st.spent)}</p><small>Budget ${KES(S.budget)}</small><div class="bar ${st.status}"><span style="width:${pct}%"></span></div></div>
+  <div class="card"><h3>Food budget left</h3><p class="big">${KES(st.foodLeft)}</p></div></div>
+  <div class="card"><h3>Today's meals</h3>${SLOTS.map(s=>`<div class="row"><span class="mut">${s}</span><span>${planned(s)?esc(planned(s).name):'Not planned'}</span></div>`).join('')}</div>
+  <div class="card todo"><h3>Still being built</h3><p class="mut">Spending predictions, savings goals and smarter meal tips are coming. This app is a work in progress.</p></div>
+  <p><button class="l" data-act="reset">Delete all my data</button></p>`},
+ budget(){const st=stats(),cat={};st.px.forEach(x=>cat[x.cat]=(cat[x.cat]||0)+x.amt);
+  const tx=[...S.tx].sort((a,b)=>b.date.localeCompare(a.date));
+  return `<h2>Budget</h2><div class="grid">
+  <form class="card" data-act="setBudget"><h3>Your money</h3><label>Budget period<select name="period">${opt(Object.keys(PER),S.period)}</select></label>
+  <label>Budget (KES)<input name="budget" type="number" step="any" min="0" value="${S.budget}"></label><label>Food budget (KES)<input name="food" type="number" step="any" min="0" value="${S.food}"></label>
+  <label>Available balance (KES)<input name="balance" type="number" step="any" min="0" value="${Math.round(S.balance*100)/100}"></label><button>Save</button></form>
+  <form class="card" data-act="addTx"><h3>Record an expense</h3><label>Amount (KES)<input name="amt" type="number" step="any" min="1" required></label>
+  <label>Category<select name="cat">${opt(CATS)}</select></label><label>Note<input name="note" maxlength="120"></label><label>Date<input name="date" type="date" value="${today()}"></label><button>Add expense</button></form></div>
+  <div class="card"><h3>This ${S.period} period: ${KES(st.spent)} of ${KES(S.budget)}</h3>${Object.entries(cat).map(([c,v])=>`<div class="row"><span>${c}</span><b>${KES(v)}</b></div>`).join('')||'<p class="mut">No spending yet.</p>'}</div>
+  <div class="card"><h3>Transaction history</h3>${tx.map(t=>`<div class="row"><span>${t.date} · ${t.cat}${t.note?' · '+esc(t.note):''}</span><span><b>${KES(t.amt)}</b> <button class="l" data-act="delTx" data-id="${t.id}">Delete</button></span></div>`).join('')||'<p class="mut">No transactions yet.</p>'}</div>`},
+ meals(){const fl=stats().foodLeft,r=[...S.meals].sort((a,b)=>cost(a)-cost(b));
+  return `<h2>Meals</h2><p class="mut">Cheapest meals first. Food budget left: ${KES(fl)}.</p>
+  ${r.map(m=>`<div class="card"><h3>${esc(m.name)} <small>${m.slot}, ${m.min} min</small></h3><p class="big">${KES(cost(m))} ${cost(m)<=fl?'<span class="tag">Within food budget</span>':''}</p>
+  <p>Needs: ${m.ing.map(i=>`${+i.q.toFixed(2)} ${esc(i.unit)} ${esc(i.name)}`).join(', ')}</p>
+  <ol>${m.steps.split('\n').filter(s=>s.trim()).map(s=>`<li>${esc(s)}</li>`).join('')}</ol>${m.alt?`<p><b>Cheaper option:</b> ${esc(m.alt)}</p>`:''}
+  <button data-act="planM" data-id="${m.id}">Plan for today</button> <button class="l" data-act="delM" data-id="${m.id}">Delete</button></div>`).join('')||'<div class="card">No meals yet. Add your first one below.</div>'}
+  <form class="card" data-act="addM"><h3>Create a meal</h3><label>Name<input name="name" required></label><label>Meal time<select name="slot">${opt(SLOTS)}</select></label><label>Prep time (minutes)<input name="min" type="number" min="0" value="20"></label>
+  <label>Ingredients, one per line: name, quantity, unit, cost per unit<textarea name="ing" rows="4" placeholder="Unga, 0.5, kg, 80&#10;Sukuma wiki, 1, bunch, 20" required></textarea></label>
+  <label>Steps, one per line<textarea name="steps" rows="4"></textarea></label><label>Cheaper alternative<input name="alt"></label><button>Save meal</button></form>`}
+};
+
+function view(){const k=(location.hash||'#dash').slice(1),v=V[k]?k:'dash';
+ $('#app').innerHTML=(msg?`<div class="flash">${esc(msg)}</div>`:'')+V[v]();msg='';
+ document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.hash==='#'+v))}
+document.addEventListener('submit',e=>{const f=e.target.closest('form[data-act]');if(!f)return;e.preventDefault();A[f.dataset.act](new FormData(f),f.dataset.id);save();view()});
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-act]');if(!b)return;A[b.dataset.act](null,b.dataset.id);save();view()});
+addEventListener('hashchange',view);view();
+</script></body></html>
